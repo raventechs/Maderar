@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="MaderAR">
-<!-- MaderAR v0.2.0 — 2026-11-11 — pantalla de venta para PC con atajos, traslados entre depósitos, solapa Dueños en vivo y acceso de dueños de solo lectura. v0.1.0 — — BASE: copia de PuntoVenta v3.9 adaptada a madereras (venta por metros, compras y proveedores, importación de productos, aumentos por porcentaje). PENDIENTE: Firebase propio, reglas, íconos finales, instructivo. Historial heredado de PuntoVenta: v3.9 — 2026-11-09 — PLUS: Catálogo con stock y alertas (productos dentro del negocio, venta tocando productos, aviso de faltantes) y Tablero del dueño; ambos se activan con botones en el menú admin; cuentas anteriores y pruebas de 14 días los ven. v3.0 — 2026-11-08 — PLAN BÁSICO/AVANZADA: cuentas nuevas arrancan en Básica (Vender, Ventas, En cuenta, Gastos, Caja); Avanzada se activa desde el menú admin. Formas de pago nuevas: Transferencia, Fiado y pago mixto. Fiado = cuenta corriente por cliente (deuda, cobros parciales, aviso por WhatsApp). Prueba de 14 días nueva (demoHasta, sin bloqueo) solo para cuentas nuevas. ARREGLO: la fecha del día usaba hora UTC (ventas de las 21 a 24 hs quedaban en el día siguiente); ahora hora de Argentina. Los empleados ya no se bloquean por la prueba. v2.2 — 2026-10-26 — BACKUP ARREGLADO: el botón no funcionaba (la función no era visible desde la pantalla) y el automático no guardaba nada. v2.1 — 2026-07-02 — P1+P3+P5 ROBUSTEZ -->
+<!-- MaderAR v0.2.1 — 2026-11-29 — MUESTRARIO EN VIVO: muestrario.html con el dueño arriba y el empleado abajo; lo que vende el empleado le llega al dueño al instante. Solo con ?muestra=1; sin eso no cambia nada. Sin cambios en reglas. v0.2.0 — 2026-11-11 — pantalla de venta para PC con atajos, traslados entre depósitos, solapa Dueños en vivo y acceso de dueños de solo lectura. v0.1.0 — — BASE: copia de PuntoVenta v3.9 adaptada a madereras (venta por metros, compras y proveedores, importación de productos, aumentos por porcentaje). PENDIENTE: Firebase propio, reglas, íconos finales, instructivo. Historial heredado de PuntoVenta: v3.9 — 2026-11-09 — PLUS: Catálogo con stock y alertas (productos dentro del negocio, venta tocando productos, aviso de faltantes) y Tablero del dueño; ambos se activan con botones en el menú admin; cuentas anteriores y pruebas de 14 días los ven. v3.0 — 2026-11-08 — PLAN BÁSICO/AVANZADA: cuentas nuevas arrancan en Básica (Vender, Ventas, En cuenta, Gastos, Caja); Avanzada se activa desde el menú admin. Formas de pago nuevas: Transferencia, Fiado y pago mixto. Fiado = cuenta corriente por cliente (deuda, cobros parciales, aviso por WhatsApp). Prueba de 14 días nueva (demoHasta, sin bloqueo) solo para cuentas nuevas. ARREGLO: la fecha del día usaba hora UTC (ventas de las 21 a 24 hs quedaban en el día siguiente); ahora hora de Argentina. Los empleados ya no se bloquean por la prueba. v2.2 — 2026-10-26 — BACKUP ARREGLADO: el botón no funcionaba (la función no era visible desde la pantalla) y el automático no guardaba nada. v2.1 — 2026-07-02 — P1+P3+P5 ROBUSTEZ -->
 <title>MaderAR</title>
 <meta name="theme-color" content="#5a3a1e">
 <meta name="mobile-web-app-capable" content="yes">
@@ -874,6 +874,7 @@ var __rtPWA = (function() {
     <div class="admin-header-title">⚡ Panel Admin</div>
     <div class="admin-header-right">
       <span class="admin-badge">SUPER USUARIO</span>
+      <a class="btn-admin-exit" href="muestrario.html" style="text-decoration:none;margin-right:6px">🖥️ Muestrario</a>
       <button class="btn-admin-exit" id="btn-admin-exit">Salir</button>
     </div>
   </div>
@@ -1083,7 +1084,18 @@ if(FB.projectId==="COMPLETAR"&&!window.__MR_TEST){
 }
 const ADMIN_PIN="";
 
-const fbApp=initializeApp(FB);
+/* ══ MUESTRARIO (pantalla doble) ══
+   muestrario.html abre la app dos veces: arriba el dueño y abajo el empleado (?muestra=1&vista=emp).
+   La pantalla del empleado usa una app de Firebase con otro nombre: su sesión se guarda aparte y se puede
+   entrar con el mail del empleado sin cerrar la del dueño. Sin ?muestra=1 todo funciona igual que siempre. */
+const _MQS=new URLSearchParams(location.search);
+const MUESTRA=_MQS.get('muestra')==='1';
+const MUESTRA_EMP=MUESTRA&&_MQS.get('vista')==='emp';
+function muestraAviso(tipo,txt,extra){
+  if(!MUESTRA||parent===window)return;
+  try{parent.postMessage(Object.assign({rtMuestra:true,tipo,txt:txt||'',vista:MUESTRA_EMP?'caja':'dueno'},extra||{}),location.origin);}catch(_){}
+}
+const fbApp=MUESTRA_EMP?initializeApp(FB,'muestraEmp'):initializeApp(FB);
 const auth=getAuth(fbApp);
 const db=getFirestore(fbApp,"default");
 async function logError(origen, mensaje, extra) {
@@ -1679,6 +1691,12 @@ document.getElementById('btn-logout-emp').addEventListener('click',()=>signOut(a
 document.getElementById('btn-theme').addEventListener('click',toggleTheme);
 document.getElementById('btn-theme-emp').addEventListener('click',toggleTheme);
 let fechaVentasSeleccionada=null; // null = hoy
+if(MUESTRA&&!MUESTRA_EMP){ /* el dueño recarga sus datos cuando el empleado vende en la otra pantalla */
+  window.addEventListener('message',ev=>{
+    if(ev.origin!==location.origin||!ev.data||ev.data.rtShell!==true)return;
+    if(ev.data.tipo==='refrescar'&&myRole==='owner')loadOwnerData(fechaVentasSeleccionada).then(()=>{if(typeof renderPage==='function')renderPage(currentPage);}).catch(()=>{});
+  });
+}
 
 async function loadOwnerData(fecha=null){
   const f=fecha||hoy();
@@ -2947,6 +2965,7 @@ document.getElementById('btn-venta').addEventListener('click',async()=>{
     selectedMedio=null;
     MEDIOS_SIMPLES.forEach(m=>document.getElementById(`m-${m}`).className='medio-opt');
     toast('Venta registrada','green');
+    muestraAviso('marca','Venta $'+Number(importe).toLocaleString('es-AR'));
   }catch(e){toast('Error al registrar','err');}
 });
 document.getElementById("btn-google").addEventListener("click",async()=>{
@@ -3060,6 +3079,7 @@ async function guardarVentaPagos({importe,desc,pagos,cli,items}){
   if(fp>0&&cli)batch.update(doc(db,'clientes',cli.id),{saldo:increment(fp),ultimoMov:hoy()});
   await batch.commit();
   pasoMarcar('venta');
+  muestraAviso('marca','Venta $'+Number(importe).toLocaleString('es-AR'));
 }
 
 // ── CATÁLOGO DE PRODUCTOS CON STOCK Y ALERTAS (adicional Plus «Catálogo») — v3.9
